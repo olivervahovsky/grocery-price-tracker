@@ -228,9 +228,22 @@ class Database:
             GROUP BY p.id ORDER BY casefold(p.name)
         """, (search_pattern(search),)).fetchall()
 
+    def preferred_purchase(self, product_name):
+        return self.connection.execute("""
+            WITH product_history AS (
+                SELECT h.price, h.price_type, h.amount, h.purchase_date, h.id,
+                       COUNT(*) OVER (PARTITION BY h.price_type, h.amount) AS frequency
+                FROM price_history h JOIN products p ON p.id = h.product_id
+                WHERE casefold(p.name) = ?
+            )
+            SELECT price, price_type, amount FROM product_history
+            ORDER BY frequency DESC, purchase_date DESC, id DESC
+            LIMIT 1
+        """, (product_name.casefold(),)).fetchone()
+
     def recent_prices(self, product_id):
         return self.connection.execute("""
-            SELECT price, purchase_date FROM price_history
+            SELECT price, purchase_date, price_type, amount FROM price_history
             WHERE product_id = ?
             ORDER BY purchase_date DESC, id DESC LIMIT 10
         """, (product_id,)).fetchall()

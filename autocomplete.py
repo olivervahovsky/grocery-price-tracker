@@ -1,15 +1,26 @@
 """Editable Tk entry with database-backed suggestions."""
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font, ttk
 
 
 class SuggestionEntry(ttk.Entry):
-    def __init__(self, parent, variable, lookup, colors, **kwargs):
+    def __init__(self, parent, variable, lookup, colors, *, on_select=None, placeholder="", **kwargs):
         super().__init__(parent, textvariable=variable, **kwargs)
         self.variable = variable
         self.lookup = lookup
         self.colors = colors
+        self.on_select = on_select
+        self.hint = None
+        if placeholder:
+            self.hint_font = font.nametofont("TkTextFont", root=self).copy()
+            self.hint_font.configure(slant="italic")
+            self.hint = tk.Label(self, text=placeholder, font=self.hint_font,
+                                 borderwidth=0, padx=0, pady=0)
+            self.hint.bind("<Button-1>", self.focus_hint)
+            self.bind("<FocusIn>", self.update_hint, add=True)
+            self.bind("<FocusOut>", self.update_hint, add=True)
+            self.update_hint()
         self.popup = None
         self.listbox = None
         self.accepting = False
@@ -22,13 +33,33 @@ class SuggestionEntry(ttk.Entry):
         self.bind("<Return>", self.accept_selection)
         self.bind("<Escape>", self.hide_on_escape)
 
+    def focus_hint(self, event):
+        if not self.instate(("disabled",)):
+            self.focus_set()
+        return "break"
+
+    def update_hint(self, event=None):
+        if self.hint is None:
+            return
+        if not self.variable.get() and self.focus_get() != self:
+            style = ttk.Style(self)
+            states = self.state()
+            self.hint.configure(
+                background=style.lookup("TEntry", "fieldbackground", states),
+                foreground=style.lookup("TEntry", "foreground", ("disabled",)),
+            )
+            self.hint.place(x=6, rely=0.5, anchor="w")
+        else:
+            self.hint.place_forget()
+
     def refresh(self, *_):
+        self.update_hint()
         if self.accepting or self.focus_get() != self or self.instate(("disabled",)):
             self.hide()
             return
         query = self.variable.get()
         choices = [value for value in self.lookup(query)
-                   if value.casefold() != query.strip().casefold()]
+                   if self.on_select is not None or value.casefold() != query.strip().casefold()]
         if not choices:
             self.hide()
             return
@@ -94,6 +125,8 @@ class SuggestionEntry(ttk.Entry):
             self.icursor("end")
         finally:
             self.accepting = False
+        if self.on_select is not None:
+            self.on_select(value)
 
     def hide_on_escape(self, event):
         if self.popup is not None:

@@ -15,6 +15,10 @@ interface and stores purchases locally in SQLite.
   product, shop, amount, price, and date fields. Each field suggests
   values from its own part of the purchase history. Click a suggestion
   or use the arrow keys and Enter. You can also enter a new value.
+  In **New Purchase**, selecting a product suggestion fills its most
+  frequently recorded price type and amount, plus the latest price for
+  that combination. Ties are settled by purchase date, then entry order.
+  You can change the filled values before saving.
 - **Find and manage purchases.** Search Purchases shows the full history when
   the search box is empty. Filter by part of a product name, sort by clicking
   a column header, or delete a selected record after confirming.
@@ -25,7 +29,7 @@ interface and stores purchases locally in SQLite.
   amount and keeps the earlier record in history.
 - **Review statistics.** Search products and see their minimum, maximum,
   average, and record count. Double-click a product to view its ten most
-  recent prices and purchase dates. Statistics use recorded prices across
+  recent prices, purchase dates, and amounts. Statistics use recorded prices across
   all price types without unit conversion. Select a product and click **Edit**
   to change its name or apply shared values to its purchases. Blank price,
   date, and shop fields retain each record’s values. Choose **Keep existing

@@ -164,6 +164,7 @@ class CalendarPicker(tk.Toplevel):
 
 class PurchaseItem:
     def __init__(self, parent, db, index, remove):
+        self.db = db
         self.frame = ttk.Frame(parent)
         self.frame.pack(fill="x", pady=(0, 5))
         self.frame.columnconfigure(1, weight=2)
@@ -175,12 +176,16 @@ class PurchaseItem:
 
         self.label = ttk.Label(self.frame, text=str(index), width=3)
         self.label.grid(row=0, column=0, sticky="w")
-        self.product_field = suggested_entry(self.frame, db, "product", self.product, width=24)
-        price_field = suggested_entry(self.frame, db, "price", self.price, width=11)
+        self.product_field = suggested_entry(
+            self.frame, db, "product", self.product, width=24, placeholder="Product",
+            on_select=self.fill_from_history,
+        )
+        price_field = suggested_entry(self.frame, db, "price", self.price, width=11,
+                                      placeholder="Price")
         kinds = ttk.Combobox(self.frame, textvariable=self.kind, values=tuple(PRICE_CODES),
                              state="readonly", width=24)
         self.amount_field = suggested_entry(self.frame, db, "amount", self.amount, width=14,
-                                            state="disabled")
+                                            state="disabled", placeholder="Amount")
         self.remove_button = ttk.Button(self.frame, text="Remove", command=lambda: remove(self))
         for column, field in enumerate(
             (self.product_field, price_field, kinds, self.amount_field, self.remove_button), 1
@@ -188,11 +193,21 @@ class PurchaseItem:
             field.grid(row=0, column=column, sticky="ew", padx=(0, 6))
         kinds.bind("<<ComboboxSelected>>", self.toggle_amount)
 
+    def fill_from_history(self, product_name):
+        purchase = self.db.preferred_purchase(product_name)
+        if purchase:
+            price, kind, amount = purchase
+            self.price.set(str(price))
+            self.kind.set(PRICE_TYPES[kind])
+            self.amount.set(amount or "")
+            self.toggle_amount()
+
     def toggle_amount(self, event=None):
         if self.kind.get() == PRICE_TYPES["specific amount"]:
             self.amount_field.state(["!disabled"])
         else:
             self.amount_field.state(["disabled"])
+        self.amount_field.update_hint()
 
     def purchase(self, shop, purchase_date):
         product, price = self.product.get().strip(), self.price.get().strip()
@@ -695,14 +710,16 @@ class Tracker:
         window = tk.Toplevel(self.root, background=BACKGROUND)
         window.title(f"{product_name} · Recent Prices")
         window.transient(self.root)
-        window.minsize(320, 200)
+        window.minsize(450, 200)
         body = ttk.Frame(window, padding=16)
         body.pack(fill="both", expand=True)
         ttk.Label(body, text=f"Recent prices for {product_name}", wraplength=440).pack(anchor="w")
-        tree = self.table(body, ("Date", "Price"), (155, 105))
+        tree = self.table(body, ("Date", "Price", "Amount"), (125, 85, 200))
         tree.configure(height=max(1, len(rows)))
-        for price, purchase_date in rows:
-            tree.insert("", "end", values=(purchase_date, f"{price:.2f}"))
+        standard_amounts = {"1kg": "1 kg", "1ks": "1 piece"}
+        for price, purchase_date, kind, amount in rows:
+            displayed_amount = standard_amounts.get(kind, amount or "")
+            tree.insert("", "end", values=(purchase_date, f"{price:.2f}", displayed_amount))
         ttk.Button(body, text="Close", command=window.destroy).pack(anchor="e", pady=(10, 0))
         window.bind("<Escape>", lambda event: window.destroy())
         window.grab_set()
