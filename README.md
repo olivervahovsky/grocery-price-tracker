@@ -14,7 +14,9 @@ interface and stores purchases locally in SQLite.
 - **Reuse saved values.** The app suggests matches as you type in
   product, shop, amount, price, and date fields. Each field suggests
   values from its own part of the purchase history. Click a suggestion
-  or use the arrow keys and Enter. You can also enter a new value.
+  or use the arrow keys and Enter. Search and suggestions ignore case and
+  diacritics. In **New Purchase**, enter the shop first to see product
+  suggestions from its purchase history. You can always type a new value.
   In **New Purchase**, selecting a product suggestion fills its most
   frequently recorded price type and amount, plus the latest price for
   that combination. Ties are settled by purchase date, then entry order.

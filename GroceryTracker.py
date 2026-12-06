@@ -62,8 +62,11 @@ def apply_dark_theme(root):
 PRICE_CODES = {label: code for code, label in PRICE_TYPES.items()}
 
 
-def suggested_entry(parent, db, field, variable, **kwargs):
-    return SuggestionEntry(parent, variable, lambda text: db.suggestions(field, text),
+def suggested_entry(parent, db, field, variable, *, shop=None, **kwargs):
+    def lookup(text):
+        return db.suggestions(field, text, shop=shop() if shop is not None else None)
+
+    return SuggestionEntry(parent, variable, lookup,
                            (SURFACE, TEXT, ACCENT, BORDER), **kwargs)
 
 
@@ -163,7 +166,7 @@ class CalendarPicker(tk.Toplevel):
 
 
 class PurchaseItem:
-    def __init__(self, parent, db, index, remove):
+    def __init__(self, parent, db, index, remove, shop):
         self.db = db
         self.frame = ttk.Frame(parent)
         self.frame.pack(fill="x", pady=(0, 5))
@@ -178,7 +181,7 @@ class PurchaseItem:
         self.label.grid(row=0, column=0, sticky="w")
         self.product_field = suggested_entry(
             self.frame, db, "product", self.product, width=24, placeholder="Product",
-            on_select=self.fill_from_history,
+            on_select=self.fill_from_history, shop=shop,
         )
         price_field = suggested_entry(self.frame, db, "price", self.price, width=11,
                                       placeholder="Price")
@@ -261,12 +264,7 @@ class NewPurchase(tk.Toplevel):
         self.canvas.configure(yscrollcommand=scrollbar.set)
         self.rows = ttk.Frame(self.canvas)
         self.rows_window = self.canvas.create_window(0, 0, window=self.rows, anchor="nw")
-        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(
-            self.rows_window, width=event.width
-        ))
-        self.rows.bind("<Configure>", lambda event: self.canvas.configure(
-            scrollregion=self.canvas.bbox("all")
-        ))
+        self.canvas.bind("<Configure>", self.resize_items)
         self.bind("<MouseWheel>", self.wheel)
         self.bind("<Button-4>", self.wheel)
         self.bind("<Button-5>", self.wheel)
@@ -274,7 +272,22 @@ class NewPurchase(tk.Toplevel):
         self.grab_set()
         shop.focus_set()
 
+    def resize_items(self, event):
+        self.canvas.itemconfigure(self.rows_window, width=event.width)
+        self.update_scroll_region()
+
+    def update_scroll_region(self):
+        viewport = self.canvas.winfo_height()
+        rows_height = self.rows.winfo_reqheight()
+        self.canvas.itemconfigure(self.rows_window, height=rows_height)
+        self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(),
+                                             max(viewport, rows_height)))
+        if rows_height <= viewport:
+            self.canvas.yview_moveto(0)
+
     def scroll(self, *args):
+        if self.rows.winfo_height() <= self.canvas.winfo_height():
+            return
         focused = self.focus_get()
         if isinstance(focused, SuggestionEntry):
             focused.hide()
@@ -288,13 +301,15 @@ class NewPurchase(tk.Toplevel):
         self.scroll("scroll", steps, "units")
 
     def add_item(self, focus=True):
-        item = PurchaseItem(self.rows, self.app.db, len(self.items) + 1, self.remove_item)
+        item = PurchaseItem(self.rows, self.app.db, len(self.items) + 1, self.remove_item,
+                            self.shop.get)
         self.items.append(item)
         for field in item.frame.winfo_children():
             field.bind("<FocusIn>", lambda event, row=item.frame: self.reveal(row), add=True)
         self.update_remove_buttons()
+        self.update_idletasks()
+        self.update_scroll_region()
         if focus:
-            self.update_idletasks()
             item.product_field.focus_set()
             self.reveal(item.frame)
 
@@ -316,6 +331,8 @@ class NewPurchase(tk.Toplevel):
         for index, remaining in enumerate(self.items, 1):
             remaining.label.configure(text=str(index))
         self.update_remove_buttons()
+        self.update_idletasks()
+        self.update_scroll_region()
 
     def update_remove_buttons(self):
         state = "normal" if len(self.items) > 1 else "disabled"

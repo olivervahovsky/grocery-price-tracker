@@ -2,6 +2,7 @@
 
 import math
 import sqlite3
+import unicodedata
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -54,6 +55,7 @@ class Database:
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
         self.connection.create_function("casefold", 1, str.casefold, deterministic=True)
+        self.connection.create_function("search_text", 1, search_text, deterministic=True)
         self.connection.executescript("""
             PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS products (
@@ -95,11 +97,11 @@ class Database:
             SELECT h.id, p.name, h.price, h.price_type, h.amount,
                    h.shop_name, h.purchase_date
             FROM price_history h JOIN products p ON h.product_id = p.id
-            WHERE casefold(p.name) LIKE ? ESCAPE '!'
+            WHERE search_text(p.name) LIKE ? ESCAPE '!'
             ORDER BY h.purchase_date DESC, h.id DESC
         """, (search_pattern(search),)).fetchall()
 
-    def suggestions(self, field, text):
+    def suggestions(self, field, text, *, shop=None):
         fields = {
             "product": "p.name",
             "shop": "h.shop_name",
@@ -109,18 +111,20 @@ class Database:
         }
         column = fields[field]
         query = text.strip()
-        if not query:
+        if not query or (shop is not None and not shop.strip()):
             return []
         if field == "price":
             query = query.replace(",", ".")
+        shop_key = search_text(shop.strip()) if shop is not None else None
         return [row[0] for row in self.connection.execute(f"""
             SELECT MIN({column}) AS value
             FROM price_history h JOIN products p ON h.product_id = p.id
-            WHERE {column} IS NOT NULL AND casefold({column}) LIKE ? ESCAPE '!'
+            WHERE {column} IS NOT NULL AND search_text({column}) LIKE ? ESCAPE '!'
+              AND (? IS NULL OR search_text(trim(h.shop_name)) = ?)
             GROUP BY casefold({column})
-            ORDER BY instr(casefold(value), ?), casefold(value)
+            ORDER BY instr(search_text(value), ?), search_text(value), casefold(value)
             LIMIT 8
-        """, (search_pattern(query), query.casefold()))]
+        """, (search_pattern(query), shop_key, shop_key, search_text(query)))]
 
     def is_duplicate(self, purchase, exclude_id=None):
         return self.connection.execute("""
@@ -224,7 +228,7 @@ class Database:
         return self.connection.execute("""
             SELECT p.id, p.name, MIN(h.price), MAX(h.price), AVG(h.price), COUNT(h.id)
             FROM price_history h JOIN products p ON h.product_id = p.id
-            WHERE casefold(p.name) LIKE ? ESCAPE '!'
+            WHERE search_text(p.name) LIKE ? ESCAPE '!'
             GROUP BY p.id ORDER BY casefold(p.name)
         """, (search_pattern(search),)).fetchall()
 
@@ -299,8 +303,13 @@ def read_database(path):
         return purchases
 
 
+def search_text(text):
+    return "".join(char for char in unicodedata.normalize("NFD", text.casefold())
+                   if unicodedata.category(char) != "Mn")
+
+
 def search_pattern(search):
-    escaped = search.casefold().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    escaped = search_text(search).replace("!", "!!").replace("%", "!%").replace("_", "!_")
     return f"%{escaped}%"
 
 
